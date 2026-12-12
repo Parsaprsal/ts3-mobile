@@ -17,6 +17,47 @@ jobs:
         with:
           packages: platform-tools
       - run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
+      - name: Add ACK fix
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          fix = r'''
+          from pathlib import Path
+          import sys
+          p = Path(sys.argv[1]) / "src/main/java/com/github/manevolent/ts3j/protocol/socket/client/AbstractTeamspeakClientSocket.java"
+          s = p.read_text()
+
+          def swap(old, new):
+              global s
+              assert s.count(old) == 1, old
+              s = s.replace(old, new)
+
+          swap("""catch (InvalidCipherTextException e) {
+                          throw new IOException(""", """catch (InvalidCipherTextException e) {
+                          if (networkPacket.getHeader().getType() == PacketBodyType.ACK) {
+                              try {
+                                  packetBuffer = ByteBuffer.wrap(new InitPacketTransformation().decrypt(
+                                          networkPacket.getHeader(), packetBuffer,
+                                          networkPacket.getDatagram().getLength() - networkPacket.getHeader().getSize()
+                                  )).order(ByteOrder.BIG_ENDIAN);
+                              } catch (InvalidCipherTextException second) {
+                                  throw new IOException("ACK decrypt failed with both keys", second);
+                              }
+                          } else throw new IOException(""")
+          swap('new Exception("Problem reading " + networkPacket.getHeader().getType().name(), ex)',
+               'new Exception("Problem reading " + networkPacket.getHeader().getType().name() + ": " + ex + " / " + ex.getCause(), ex)')
+          p.write_text(s)
+          '''
+          Path("tools/ack_fix.py").write_text(fix)
+
+          build = Path("tools/build-ts3j-from-source.py")
+          s = build.read_text()
+          marker = "        dependencies = [dependency("
+          assert s.count(marker) == 1
+          call = '        subprocess.run(["python3", str(Path(__file__).resolve().with_name("ack_fix.py")), str(root)], check=True)\n'
+          build.write_text(s.replace(marker, call + marker))
+          PY
       - name: Build patched ts3j and APK
         run: |
           git init "$RUNNER_TEMP/ts3j"
