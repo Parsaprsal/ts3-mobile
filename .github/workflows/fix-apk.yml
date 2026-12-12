@@ -47,6 +47,10 @@ jobs:
                           } else throw new IOException(""")
           swap('new Exception("Problem reading " + networkPacket.getHeader().getType().name(), ex)',
                'new Exception("Problem reading " + networkPacket.getHeader().getType().name() + ": " + ex + " / " + ex.getCause(), ex)')
+          swap("""catch (Exception ex) {
+                          exceptionHandler.accept(""", """catch (Exception ex) {
+                          if (networkPacket.getHeader().getType() == PacketBodyType.ACK) continue;
+                          exceptionHandler.accept(""")
           p.write_text(s)
           '''
           Path("tools/ack_fix.py").write_text(fix)
